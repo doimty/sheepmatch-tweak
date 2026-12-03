@@ -1,5 +1,5 @@
 #import <Foundation/Foundation.h>
-#import <substrate.h>
+#import "fishhook.h"
 
 static NSString *const kShadowName = @".nexus_shadow.js";
 
@@ -96,7 +96,8 @@ __attribute__((constructor)) static void nexusInit(void) {
     @autoreleasepool {
         nexusBuildShadow();
         if (gShadowPath[0] == 0) return;
-        MSHookFunction((void *)fopen, (void *)nexus_fopen, (void **)&orig_fopen);
-        NSLog(@"[NEXUS] fopen hooked");
+        struct rebinding rb = { "fopen", (void *)nexus_fopen, (void **)&orig_fopen };
+        int rc = rebind_symbols(&rb, 1);
+        NSLog(@"[NEXUS] fishhook fopen rc=%d", rc);
     }
 }
