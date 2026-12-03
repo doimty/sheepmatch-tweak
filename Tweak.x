@@ -148,7 +148,6 @@ static FILE *sheep_fopen(const char *path, const char *mode) {
 }
 
 __attribute__((constructor)) static void sheepInit(void) {
-    struct rebinding rb = { "fopen", (void *)sheep_fopen, (void **)&orig_fopen };
-    int rc = rebind_symbols(&rb, 1);
-    NSLog(@"[SheepAdFree] loaded, fishhook fopen rc=%d", rc);
+        MSHookFunction((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
+        NSLog(@"[SheepAdFree] fopen hooked");
 }
