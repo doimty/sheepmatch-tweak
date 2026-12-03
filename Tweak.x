@@ -1,5 +1,5 @@
 #import <Foundation/Foundation.h>
-#import "fishhook.h"
+#import <substrate.h>
 
 #include <sys/stat.h>
 #include <fcntl.h>
