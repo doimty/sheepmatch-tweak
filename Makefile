@@ -9,7 +9,8 @@ TWEAK_NAME = SheepMatchAdFree
 SheepMatchAdFree_FILES = Tweak.x
 SheepMatchAdFree_FRAMEWORKS = Foundation
 SheepMatchAdFree_CFLAGS = -fobjc-arc -w
-SheepMatchAdFree_LDFLAGS = -lsubstrate
+SheepMatchAdFree_LDFLAGS = -Wl,-install_name,@rpath/SheepMatchAdFree.dylib -L$(THEOS)/lib -lsubstrate
+SheepMatchAdFree_INSTALL_PATH = /usr/lib/TweakInject
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
