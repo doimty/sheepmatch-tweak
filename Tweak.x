@@ -1,7 +1,12 @@
 #import <Foundation/Foundation.h>
 #import "fishhook.h"
 
-static NSString *const kShadowName = @".nexus_shadow.js";
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <limits.h>
+#include <string.h>
 
 static NSArray<NSArray<NSString *> *> *nexusRules(void) {
     return @[
@@ -33,71 +38,117 @@ static NSArray<NSArray<NSString *> *> *nexusRules(void) {
 }
 
 static FILE *(*orig_fopen)(const char *, const char *);
-static char gShadowPath[PATH_MAX];
+
+static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
+static char gSrc[PATH_MAX];
+static char gShadow[PATH_MAX];
+
+static BOOL nexusReadFile(const char *p, NSMutableData *out) {
+    int fd = open(p, O_RDONLY);
+    if (fd < 0) return NO;
+    char buf[65536];
+    ssize_t n;
+    while ((n = read(fd, buf, sizeof(buf))) > 0) {
+        [out appendBytes:buf length:(NSUInteger)n];
+    }
+    close(fd);
+    return n >= 0;
+}
+
+static BOOL nexusWriteFile(const char *p, NSData *d) {
+    int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return NO;
+    const uint8_t *b = d.bytes;
+    size_t left = d.length;
+    while (left > 0) {
+        ssize_t n = write(fd, b, left);
+        if (n <= 0) { close(fd); return NO; }
+        b += n;
+        left -= (size_t)n;
+    }
+    close(fd);
+    return YES;
+}
+
+// 在首次读取 index.js 的那一刻现场生成影子文件。
+// 目录、热更时机都不再有前置依赖：热更写完文件，这里就能读到。
+static void nexusEnsureShadow(const char *jsPath) {
+    pthread_mutex_lock(&gLock);
+    @autoreleasepool {
+        if (gShadow[0] && strcmp(gSrc, jsPath) == 0) {
+            struct stat ss, sh;
+            if (stat(jsPath, &ss) == 0 && stat(gShadow, &sh) == 0 &&
+                sh.st_mtime >= ss.st_mtime) {
+                pthread_mutex_unlock(&gLock);
+                return;
+            }
+            gShadow[0] = '\0';
+        }
+
+        char root[PATH_MAX];
+        strlcpy(root, jsPath, sizeof(root));
+        char *suffix = strstr(root, "/assets/main/index.js");
+        if (!suffix) { pthread_mutex_unlock(&gLock); return; }
+        *suffix = '\0';
+
+        char sp[PATH_MAX];
+        snprintf(sp, sizeof(sp), "%s/.nexus_shadow.js", root);
+
+        NSMutableData *md = [NSMutableData data];
+        if (!nexusReadFile(jsPath, md) || md.length == 0) {
+            pthread_mutex_unlock(&gLock);
+            return;
+        }
+
+        NSString *src = [[NSString alloc] initWithData:md encoding:NSUTF8StringEncoding];
+        if (src.length == 0) { pthread_mutex_unlock(&gLock); return; }
+
+        NSString *out = src;
+        NSUInteger applied = 0;
+        for (NSArray<NSString *> *rule in nexusRules()) {
+            NSRange r = [out rangeOfString:rule[0]];
+            if (r.location == NSNotFound) continue;
+            out = [out stringByReplacingCharactersInRange:r withString:rule[1]];
+            applied++;
+        }
+
+        if (applied == 0) {
+            NSLog(@"[NEXUS] no rule matched (version drift), passthrough");
+            pthread_mutex_unlock(&gLock);
+            return;
+        }
+
+        NSData *od = [out dataUsingEncoding:NSUTF8StringEncoding];
+        if (!nexusWriteFile(sp, od)) {
+            NSLog(@"[NEXUS] shadow write failed");
+            pthread_mutex_unlock(&gLock);
+            return;
+        }
+
+        strlcpy(gShadow, sp, sizeof(gShadow));
+        strlcpy(gSrc, jsPath, sizeof(gSrc));
+        NSLog(@"[NEXUS] shadow ready rules=%lu", (unsigned long)applied);
+    }
+    pthread_mutex_unlock(&gLock);
+}
 
 static FILE *nexus_fopen(const char *path, const char *mode) {
-    if (path && gShadowPath[0] && strstr(path, "/assets/main/index.js")
-        && !strstr(path, "nexus_shadow")) {
-        return orig_fopen(gShadowPath, mode);
+    if (path && strstr(path, "/assets/main/index.js") && !strstr(path, "nexus_shadow")) {
+        nexusEnsureShadow(path);
+
+        char sp[PATH_MAX];
+        BOOL has = NO;
+        pthread_mutex_lock(&gLock);
+        if (gShadow[0]) { strlcpy(sp, gShadow, sizeof(sp)); has = YES; }
+        pthread_mutex_unlock(&gLock);
+
+        if (has) return orig_fopen(sp, mode);
     }
     return orig_fopen(path, mode);
 }
 
-static NSString *nexusAssetRoot(void) {
-    NSString *home = NSHomeDirectory();
-    if (home.length == 0) return nil;
-    return [home stringByAppendingPathComponent:@"Documents/sheep-remote-asset"];
-}
-
-static void nexusBuildShadow(void) {
-    NSString *root = nexusAssetRoot();
-    if (!root) return;
-
-    NSString *js = [root stringByAppendingPathComponent:@"assets/main/index.js"];
-    NSString *sp = [root stringByAppendingPathComponent:kShadowName];
-    NSFileManager *fm = NSFileManager.defaultManager;
-
-    NSDictionary *srcAttr = [fm attributesOfItemAtPath:js error:nil];
-    NSDictionary *shaAttr = [fm attributesOfItemAtPath:sp error:nil];
-    if (srcAttr && shaAttr &&
-        [shaAttr[NSFileModificationDate] compare:srcAttr[NSFileModificationDate]] != NSOrderedAscending) {
-        strlcpy(gShadowPath, sp.fileSystemRepresentation, sizeof(gShadowPath));
-        NSLog(@"[NEXUS] shadow up-to-date, reuse");
-        return;
-    }
-
-    NSData *raw = [NSData dataWithContentsOfFile:js];
-    if (!raw) return;
-    NSString *src = [[NSString alloc] initWithData:raw encoding:NSUTF8StringEncoding];
-    if (!src) { NSLog(@"[NEXUS] js not utf8"); return; }
-
-    NSString *out = src;
-    NSUInteger applied = 0;
-    for (NSArray<NSString *> *rule in nexusRules()) {
-        NSRange r = [out rangeOfString:rule[0]];
-        if (r.location == NSNotFound) continue;
-        out = [out stringByReplacingCharactersInRange:r withString:rule[1]];
-        applied++;
-    }
-    if (applied == 0) { NSLog(@"[NEXUS] no rule matched, leaving original"); return; }
-
-    NSError *err = nil;
-    if (![[out dataUsingEncoding:NSUTF8StringEncoding] writeToFile:sp options:NSDataWritingAtomic error:&err]) {
-        NSLog(@"[NEXUS] shadow write failed %@", err);
-        return;
-    }
-    [fm setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:sp error:nil];
-
-    strlcpy(gShadowPath, sp.fileSystemRepresentation, sizeof(gShadowPath));
-    NSLog(@"[NEXUS] shadow ready rules=%lu", (unsigned long)applied);
-}
-
 __attribute__((constructor)) static void nexusInit(void) {
-    @autoreleasepool {
-        nexusBuildShadow();
-        if (gShadowPath[0] == 0) return;
-        struct rebinding rb = { "fopen", (void *)nexus_fopen, (void **)&orig_fopen };
-        int rc = rebind_symbols(&rb, 1);
-        NSLog(@"[NEXUS] fishhook fopen rc=%d", rc);
-    }
+    struct rebinding rb = { "fopen", (void *)nexus_fopen, (void **)&orig_fopen };
+    int rc = rebind_symbols(&rb, 1);
+    NSLog(@"[NEXUS] loaded, fishhook fopen rc=%d", rc);
 }
