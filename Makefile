@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = SheepMatchAdFree
 SheepMatchAdFree_FILES = Tweak.x vendor/fishhook.c
 SheepMatchAdFree_FRAMEWORKS = Foundation
-SheepMatchAdFree_CFLAGS = -fobjc-arc -w
+SheepMatchAdFree_CFLAGS = -fobjc-arc -w -I$(THEOS_PROJECT_DIR)/vendor
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
