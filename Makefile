@@ -1,10 +1,28 @@
-TARGET := iphone:clang:latest:15.0
-ARCHS := arm64 arm64e
+TARGET = iphone:clang:latest:15.0
+ARCHS = arm64 arm64e
+
+TWEAK_NAME = SheepAdFree
+SheepAdFree_FILES = Tweak.x
+SheepAdFree_FRAMEWORKS = Foundation
+SheepAdFree_CFLAGS = -fobjc-arc -w
+
+NEXUS_PACKAGE_SCHEME ?= $(if $(THEOS_PACKAGE_SCHEME),$(THEOS_PACKAGE_SCHEME),rootful)
+
+ifeq ($(NEXUS_PACKAGE_SCHEME),rootful)
+unexport THEOS_PACKAGE_SCHEME
+NEXUS_SUFFIX = arm-rootful
+else ifeq ($(NEXUS_PACKAGE_SCHEME),rootless)
+export THEOS_PACKAGE_SCHEME = rootless
+NEXUS_SUFFIX = arm64-rootless
+else ifeq ($(NEXUS_PACKAGE_SCHEME),roothide)
+export THEOS_PACKAGE_SCHEME = roothide
+NEXUS_SUFFIX = arm64e-roothide
+else
+$(error Unsupported NEXUS_PACKAGE_SCHEME: $(NEXUS_PACKAGE_SCHEME))
+endif
+
 include $(THEOS)/makefiles/common.mk
-
-TWEAK_NAME := SheepAdFree
-SheepAdFree_FILES := Tweak.x
-SheepAdFree_FRAMEWORKS := Foundation
-SheepAdFree_LDFLAGS := -lsubstrate
-
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+after-install::
+	install.exec "killall -9 catMatch-mobile || true"

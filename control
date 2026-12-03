@@ -1,9 +1,10 @@
 Package: com.nexus.sheepmatch.adfree
 Name: 羊了个羊星球 免广告+道具无限制
-Version: 3.0.0
-Architecture: iphoneos-arm64
-Description: 运行时注入，跳过激励视频并解除道具每关使用上限。不修改游戏文件。
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: 运行时注入，跳过激励视频并解除道具每关使用上限。不修改游戏文件，热更不受影响。
+Section: Tweaks
+Depends: firmware (>= 15.0), mobilesubstrate
 Maintainer: NEXUS
 Author: NEXUS
-Section: Tweaks
-Depends: mobilesubstrate, firmware (>= 15.0)
+Priority: optional

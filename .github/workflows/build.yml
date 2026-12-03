@@ -1,39 +1,51 @@
-name: Build Deb
+name: build SheepAdFree packages
 
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'Tweak.x'
+      - 'Makefile'
+      - 'control'
+      - 'SheepAdFree.plist'
+      - '.github/**'
   workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
+
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install deps
+      - name: Resolve version
+        id: package
         run: |
-          sudo apt-get update
-          sudo apt-get install -y make git curl xz-utils
+          version=$(awk -F': *' '$1 == "Version" { print $2; exit }' control)
+          [[ -z "$version" ]] && { echo "no Version in control" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Theos
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/theos
+          key: ${{ runner.os }}-${{ hashFiles('.github/scripts/setup-theos.sh') }}-theos
 
       - name: Setup Theos
-        run: |
-          export THEOS=$HOME/theos
-          git clone --recursive https://github.com/theos/theos.git $THEOS
-          curl -LO https://github.com/theos/sdks/releases/download/master/iPhoneOS16.5.sdk.tar.xz || true
-          if [ -f iPhoneOS16.5.sdk.tar.xz ]; then
-            tar -xf iPhoneOS16.5.sdk.tar.xz -C $THEOS/sdks/ || true
-          fi
-          ls $THEOS/sdks || true
+        run: bash .github/scripts/setup-theos.sh
 
-      - name: Build
-        run: |
-          export THEOS=$HOME/theos
-          make package FINALPACKAGE=1 DEBUG=0
+      - name: Build packages
+        run: bash .github/scripts/build-packages.sh
 
-      - name: Upload deb
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sheepmatch-deb
+          name: SheepAdFree-${{ steps.package.outputs.version }}-${{ github.run_number }}
           path: packages/*.deb
           if-no-files-found: error
