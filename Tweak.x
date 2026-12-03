@@ -8,7 +8,7 @@
 #include <limits.h>
 #include <string.h>
 
-static NSArray<NSArray<NSString *> *> *nexusRules(void) {
+static NSArray<NSArray<NSString *> *> *sheepRules(void) {
     return @[
       @[@"isOpenAdFree() {\nreturn this._adFree;\n}",
         @"isOpenAdFree() {\nreturn !0;\n}"],
@@ -43,7 +43,7 @@ static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static char gSrc[PATH_MAX];
 static char gShadow[PATH_MAX];
 
-static BOOL nexusReadFile(const char *p, NSMutableData *out) {
+static BOOL sheepReadFile(const char *p, NSMutableData *out) {
     int fd = open(p, O_RDONLY);
     if (fd < 0) return NO;
     char buf[65536];
@@ -55,7 +55,7 @@ static BOOL nexusReadFile(const char *p, NSMutableData *out) {
     return n >= 0;
 }
 
-static BOOL nexusWriteFile(const char *p, NSData *d) {
+static BOOL sheepWriteFile(const char *p, NSData *d) {
     int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) return NO;
     const uint8_t *b = d.bytes;
@@ -72,7 +72,7 @@ static BOOL nexusWriteFile(const char *p, NSData *d) {
 
 // 在首次读取 index.js 的那一刻现场生成影子文件。
 // 目录、热更时机都不再有前置依赖：热更写完文件，这里就能读到。
-static void nexusEnsureShadow(const char *jsPath) {
+static void sheepEnsureShadow(const char *jsPath) {
     pthread_mutex_lock(&gLock);
     @autoreleasepool {
         if (gShadow[0] && strcmp(gSrc, jsPath) == 0) {
@@ -92,10 +92,10 @@ static void nexusEnsureShadow(const char *jsPath) {
         *suffix = '\0';
 
         char sp[PATH_MAX];
-        snprintf(sp, sizeof(sp), "%s/.nexus_shadow.js", root);
+        snprintf(sp, sizeof(sp), "%s/.sheepmatch_shadow.js", root);
 
         NSMutableData *md = [NSMutableData data];
-        if (!nexusReadFile(jsPath, md) || md.length == 0) {
+        if (!sheepReadFile(jsPath, md) || md.length == 0) {
             pthread_mutex_unlock(&gLock);
             return;
         }
@@ -105,7 +105,7 @@ static void nexusEnsureShadow(const char *jsPath) {
 
         NSString *out = src;
         NSUInteger applied = 0;
-        for (NSArray<NSString *> *rule in nexusRules()) {
+        for (NSArray<NSString *> *rule in sheepRules()) {
             NSRange r = [out rangeOfString:rule[0]];
             if (r.location == NSNotFound) continue;
             out = [out stringByReplacingCharactersInRange:r withString:rule[1]];
@@ -113,28 +113,28 @@ static void nexusEnsureShadow(const char *jsPath) {
         }
 
         if (applied == 0) {
-            NSLog(@"[NEXUS] no rule matched (version drift), passthrough");
+            NSLog(@"[SheepAdFree] no rule matched (version drift), passthrough");
             pthread_mutex_unlock(&gLock);
             return;
         }
 
         NSData *od = [out dataUsingEncoding:NSUTF8StringEncoding];
-        if (!nexusWriteFile(sp, od)) {
-            NSLog(@"[NEXUS] shadow write failed");
+        if (!sheepWriteFile(sp, od)) {
+            NSLog(@"[SheepAdFree] shadow write failed");
             pthread_mutex_unlock(&gLock);
             return;
         }
 
         strlcpy(gShadow, sp, sizeof(gShadow));
         strlcpy(gSrc, jsPath, sizeof(gSrc));
-        NSLog(@"[NEXUS] shadow ready rules=%lu", (unsigned long)applied);
+        NSLog(@"[SheepAdFree] shadow ready rules=%lu", (unsigned long)applied);
     }
     pthread_mutex_unlock(&gLock);
 }
 
-static FILE *nexus_fopen(const char *path, const char *mode) {
-    if (path && strstr(path, "/assets/main/index.js") && !strstr(path, "nexus_shadow")) {
-        nexusEnsureShadow(path);
+static FILE *sheep_fopen(const char *path, const char *mode) {
+    if (path && strstr(path, "/assets/main/index.js") && !strstr(path, "sheepmatch_shadow")) {
+        sheepEnsureShadow(path);
 
         char sp[PATH_MAX];
         BOOL has = NO;
@@ -147,8 +147,8 @@ static FILE *nexus_fopen(const char *path, const char *mode) {
     return orig_fopen(path, mode);
 }
 
-__attribute__((constructor)) static void nexusInit(void) {
-    struct rebinding rb = { "fopen", (void *)nexus_fopen, (void **)&orig_fopen };
+__attribute__((constructor)) static void sheepInit(void) {
+    struct rebinding rb = { "fopen", (void *)sheep_fopen, (void **)&orig_fopen };
     int rc = rebind_symbols(&rb, 1);
-    NSLog(@"[NEXUS] loaded, fishhook fopen rc=%d", rc);
+    NSLog(@"[SheepAdFree] loaded, fishhook fopen rc=%d", rc);
 }
