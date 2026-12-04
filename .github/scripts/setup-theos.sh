@@ -11,7 +11,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 1
 fi
 
-brew install ldid make p7zip
+brew install ldid make p7zip dpkg 2>/dev/null || brew install ldid make p7zip
 
 gnu_make_path="$(brew --prefix make)/libexec/gnubin"
 [[ -n "${GITHUB_PATH:-}" ]] && echo "${gnu_make_path}" >> "${GITHUB_PATH}"
