@@ -6,17 +6,17 @@ mkdir -p packages
 
 echo "### roothide"
 THEOS_PACKAGE_SCHEME=roothide make package FINALPACKAGE=1 DEBUG=0
-mv packages/*.deb packages/pkg-roothide.deb
+mv packages/com.*.deb packages/pkg-roothide.deb
 
 echo "### rootless"
 make clean >/dev/null 2>&1 || true
 THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1 DEBUG=0
-mv packages/*.deb packages/pkg-rootless.deb
+mv packages/com.*.deb packages/pkg-rootless.deb
 
 echo "### rootful"
 make clean >/dev/null 2>&1 || true
 make package FINALPACKAGE=1 DEBUG=0
-mv packages/*.deb packages/pkg-rootful.deb
+mv packages/com.*.deb packages/pkg-rootful.deb
 
 echo "### packages"
 ls -lh packages

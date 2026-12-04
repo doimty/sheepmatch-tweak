@@ -6,9 +6,9 @@ INSTALL_TARGET_PROCESSES = catMatch-mobile
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = SheepMatchAdFree
-SheepMatchAdFree_FILES = Tweak.x
+SheepMatchAdFree_FILES = Tweak.x vendor/fishhook.c
 SheepMatchAdFree_FRAMEWORKS = Foundation
-SheepMatchAdFree_CFLAGS = -fobjc-arc -w
+SheepMatchAdFree_CFLAGS = -fobjc-arc -w -I$(THEOS_PROJECT_DIR)/vendor
 SheepMatchAdFree_INSTALL_PATH = /usr/lib/TweakInject
 
 include $(THEOS_MAKE_PATH)/tweak.mk
