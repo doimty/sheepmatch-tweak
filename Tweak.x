@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include "fishhook.h"
 
 typedef void (*MSHookFunction_t)(void *symbol, void *replace, void **result);
 
@@ -112,12 +113,15 @@ static void sheepEnsureShadow(const char *jsPath) {
 
         char root[PATH_MAX];
         strlcpy(root, jsPath, sizeof(root));
-        char *suffix = strstr(root, "/assets/main/index.js");
-        if (!suffix) { pthread_mutex_unlock(&gLock); return; }
-        *suffix = '\0';
+        if (!strstr(root, "/assets/main/index.js")) { pthread_mutex_unlock(&gLock); return; }
 
+        // 影子文件写到沙盒 Library/Caches：App 包目录在 TrollStore/未热更时不可写
         char sp[PATH_MAX];
-        snprintf(sp, sizeof(sp), "%s/.sheepmatch_shadow.js", root);
+        const char *home = getenv("HOME");
+        if (!home) { pthread_mutex_unlock(&gLock); return; }
+        unsigned long h = 5381;
+        for (const char *c = jsPath; *c; c++) h = ((h << 5) + h) + (unsigned char)*c;
+        snprintf(sp, sizeof(sp), "%s/Library/Caches/sheepmatch_shadow_%lx.js", home, h);
 
         NSMutableData *md = [NSMutableData data];
         if (!sheepReadFile(jsPath, md) || md.length == 0) {
@@ -197,12 +201,17 @@ static void *sheepFindHookAPI(void) {
 
 __attribute__((constructor)) static void sheepInit(void) {
     @autoreleasepool {
+        // 越狱（TweakInject）下进程里已有 ElleKit/Substrate，直接内联 hook。
         void *api = sheepFindHookAPI();
-        if (!api) {
-            sheepLog(@"MSHookFunction unavailable, skip");
+        if (api) {
+            ((MSHookFunction_t)api)((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
+            sheepLog(@"fopen hooked via MSHookFunction");
             return;
         }
-        ((MSHookFunction_t)api)((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
-        sheepLog(@"fopen hooked, waiting for index.js read");
+        // TrollFools / IPA 注入：没有 hook 框架，也无法改代码页，改用 fishhook 重绑符号指针。
+        struct rebinding rb = { "fopen", (void *)sheep_fopen, (void **)&orig_fopen };
+        int rc = rebind_symbols(&rb, 1);
+        if (!orig_fopen) orig_fopen = fopen;
+        sheepLog(@"fopen rebound via fishhook rc=%d", rc);
     }
 }

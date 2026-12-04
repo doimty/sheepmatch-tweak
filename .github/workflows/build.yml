@@ -9,6 +9,7 @@ on:
       - 'control'
       - 'SheepAdFree.plist'
       - 'layout/**'
+      - 'vendor/**'
       - '.github/**'
   workflow_dispatch:
 
