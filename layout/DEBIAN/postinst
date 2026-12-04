@@ -6,8 +6,6 @@ DYLIB=$DIR/SheepMatchAdFree.dylib
 
 if [ -f "$DYLIB" ]; then
     chmod 0755 "$DYLIB" 2>/dev/null || true
-    # roothide 需要该符号链接标记才会加载
-    ln -sf /usr/lib/DynamicPatches/AutoPatches.dylib "$DYLIB.roothidepatch" 2>/dev/null || true
     # 签名（若 ldid 可用）
     if command -v ldid >/dev/null 2>&1; then
         ldid -S "$DYLIB" 2>/dev/null || true
