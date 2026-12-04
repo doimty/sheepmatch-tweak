@@ -39,6 +39,29 @@ static NSArray<NSArray<NSString *> *> *sheepRules(void) {
     ];
 }
 
+static void sheepLog(NSString *fmt, ...) {
+    @autoreleasepool {
+        va_list ap;
+        va_start(ap, fmt);
+        NSString *msg = [[NSString alloc] initWithFormat:fmt arguments:ap];
+        va_end(ap);
+        NSLog(@"[SheepAdFree] %@", msg);
+        // 同时落盘，便于注入场景排查
+        static char logPath[PATH_MAX];
+        if (logPath[0] == 0) {
+            const char *home = getenv("HOME");
+            if (home) snprintf(logPath, sizeof(logPath), "%s/Documents/sheep_adfree.log", home);
+        }
+        if (logPath[0]) {
+            FILE *lf = fopen(logPath, "a");
+            if (lf) {
+                fprintf(lf, "%s\n", msg.UTF8String);
+                fclose(lf);
+            }
+        }
+    }
+}
+
 static FILE *(*orig_fopen)(const char *, const char *);
 
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
@@ -115,27 +138,29 @@ static void sheepEnsureShadow(const char *jsPath) {
         }
 
         if (applied == 0) {
-            NSLog(@"[SheepAdFree] no rule matched (version drift), passthrough");
+            sheepLog(@"no rule matched for %s (version drift), passthrough", jsPath);
             pthread_mutex_unlock(&gLock);
             return;
         }
 
         NSData *od = [out dataUsingEncoding:NSUTF8StringEncoding];
         if (!sheepWriteFile(sp, od)) {
-            NSLog(@"[SheepAdFree] shadow write failed");
+            sheepLog(@"shadow write failed path=%s", sp);
             pthread_mutex_unlock(&gLock);
             return;
         }
 
         strlcpy(gShadow, sp, sizeof(gShadow));
         strlcpy(gSrc, jsPath, sizeof(gSrc));
-        NSLog(@"[SheepAdFree] shadow ready rules=%lu", (unsigned long)applied);
+        sheepLog(@"shadow ready rules=%lu src=%s out=%s", (unsigned long)applied, gSrc, gShadow);
     }
     pthread_mutex_unlock(&gLock);
 }
 
 static FILE *sheep_fopen(const char *path, const char *mode) {
     if (path && strstr(path, "/assets/main/index.js") && !strstr(path, "sheepmatch_shadow")) {
+        static int hits = 0;
+        if (hits++ < 3) sheepLog(@"captured index.js read: %s", path);
         sheepEnsureShadow(path);
 
         char sp[PATH_MAX];
@@ -165,7 +190,7 @@ static void *sheepFindHookAPI(void) {
         void *h = dlopen(paths[i], RTLD_NOW);
         if (!h) continue;
         sym = dlsym(h, "MSHookFunction");
-        if (sym) { NSLog(@"[SheepAdFree] hook api from %s", paths[i]); return sym; }
+        if (sym) { sheepLog(@"hook api from %s", paths[i]); return sym; }
     }
     return NULL;
 }
@@ -174,10 +199,10 @@ __attribute__((constructor)) static void sheepInit(void) {
     @autoreleasepool {
         void *api = sheepFindHookAPI();
         if (!api) {
-            NSLog(@"[SheepAdFree] MSHookFunction unavailable, skip");
+            sheepLog(@"MSHookFunction unavailable, skip");
             return;
         }
         ((MSHookFunction_t)api)((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
-        NSLog(@"[SheepAdFree] fopen hooked");
+        sheepLog(@"fopen hooked, waiting for index.js read");
     }
 }
