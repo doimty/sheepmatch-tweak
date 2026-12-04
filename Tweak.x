@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
-#import <substrate.h>
+#include <dlfcn.h>
+
+typedef void (*MSHookFunction_t)(void *symbol, void *replace, void **result);
 
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -147,7 +149,35 @@ static FILE *sheep_fopen(const char *path, const char *mode) {
     return orig_fopen(path, mode);
 }
 
+static void *sheepFindHookAPI(void) {
+    // 依次尝试 ellekit / substrate / 全局符号
+    const char *paths[] = {
+        "/usr/lib/libellekit.dylib",
+        "/var/jb/usr/lib/libellekit.dylib",
+        "/usr/lib/libsubstrate.dylib",
+        "/var/jb/usr/lib/libsubstrate.dylib",
+        "/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
+        NULL
+    };
+    void *sym = dlsym(RTLD_DEFAULT, "MSHookFunction");
+    if (sym) return sym;
+    for (int i = 0; paths[i]; i++) {
+        void *h = dlopen(paths[i], RTLD_NOW);
+        if (!h) continue;
+        sym = dlsym(h, "MSHookFunction");
+        if (sym) { NSLog(@"[SheepAdFree] hook api from %s", paths[i]); return sym; }
+    }
+    return NULL;
+}
+
 __attribute__((constructor)) static void sheepInit(void) {
-        MSHookFunction((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
+    @autoreleasepool {
+        void *api = sheepFindHookAPI();
+        if (!api) {
+            NSLog(@"[SheepAdFree] MSHookFunction unavailable, skip");
+            return;
+        }
+        ((MSHookFunction_t)api)((void *)fopen, (void *)sheep_fopen, (void **)&orig_fopen);
         NSLog(@"[SheepAdFree] fopen hooked");
+    }
 }
